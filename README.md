@@ -24,6 +24,8 @@ This plugin enhances security by wrapping the existing access controls under a T
 - Works with any authentication strategy supported by PayloadCMS.
 
 ## Installation
+
+Use Payload 3.88.0 or newer within Payload 3. If your database adapter uses migrations, generate and apply a migration for the `totp-attempts` collection.
 Install the plugin using any JavaScript package manager like [pnpm](https://pnpm.io/), [npm](https://npmjs.com/), or [Yarn](https://yarnpkg.com/):
 
 ```terminal
@@ -72,6 +74,8 @@ Allows you to conditionally disable the plugin based on runtime conditions.
 
 By default, the plugin does not force users to configure TOTP. The TOTP verification will only be prompted if the user has configured it. This option forces all users to configure their TOTP after login, enhancing security by ensuring 2FA is enabled for all accounts.
 
+When global or per-user setup is required, the access wrapper restricts API access until enrolment. Users can still read their own account where the collection's read policy allows it, so they can complete setup.
+
 ### `disableAccessWrapper`
 
 The `disableAccessWrapper` property disables the default access wrapper for all collections and globals. [Read more about it](#access-wrapper).
@@ -87,7 +91,7 @@ The `totp` property is used to configure the [TOTP class](https://hectorm.github
 
 ### `adminManageAccess`
 
-Controls who can manage other users’ 2FA from within the Payload admin. When provided, authorized users will see admin controls on the Users profile page to Remove or Reset 2FA for the target user. This function follows the standard Payload `Access` signature and can return a boolean (or `Where`) or a Promise.
+Controls who can manage other users’ 2FA from within the Payload admin. Reset and removal require a session that has passed TOTP for the configured auth collection. When provided, authorized users will see admin controls on the Users profile page to Remove or Reset 2FA for the target user. This function follows the standard Payload `Access` signature and can return a boolean (or `Where`) or a Promise.
 
 Example (admins only):
 
@@ -192,10 +196,14 @@ Both actions prompt for confirmation via modal and display success/error toasts.
 
 ### API Endpoints (guarded)
 
-The plugin registers two admin endpoints, which require `adminManageAccess` to pass:
+Both endpoints require a TOTP-verified session from the configured auth collection and a successful `adminManageAccess` check.
 
 - `POST /api/admin/remove-user-totp` – body: `{ userId: string }`
 - `POST /api/admin/reset-user-totp` – body: `{ userId: string }`
+
+### Code attempt limits
+
+Verification and self-service removal share a per-account attempt limit. The plugin uses the auth collection's `maxLoginAttempts` and `lockTime` settings. A successful check clears the count, and an expired lock allows attempts again. This lock applies to authenticator codes.
 
 ### Helpers
 

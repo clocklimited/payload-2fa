@@ -5,32 +5,14 @@ import type { CustomTranslationsKeys, CustomTranslationsObject } from '../i18n/t
 import type { PayloadTOTPConfig, UserWithTotp } from '../types.js'
 
 import { removeTotpForUser, resetTotpForUser } from '../server/admin.js'
-
-function ensureAdminAccess(pluginOptions: PayloadTOTPConfig, req: Parameters<PayloadHandler>[0]) {
-  if (!req.user) {
-    return false
-  }
-  if (!pluginOptions.adminManageAccess) {
-    return false
-  }
-  // Reuse Access fn shape
-  try {
-    const result = pluginOptions.adminManageAccess({ req } as unknown as Parameters<NonNullable<typeof pluginOptions.adminManageAccess>>[0])
-    if (result instanceof Promise) {
-      return result
-    }
-    return Boolean(result)
-  } catch {
-    return false
-  }
-}
+import { canManageTotp } from '../utilities/canManageTotp.js'
 
 export function adminRemoveHandler(pluginOptions: PayloadTOTPConfig) {
   const handler: PayloadHandler = async (req) => {
     const { payload } = req as unknown as { payload: BasePayload; user?: UserWithTotp }
     const i18n = req.i18n as unknown as I18nClient<CustomTranslationsObject, CustomTranslationsKeys>
 
-    const hasAccess = await ensureAdminAccess(pluginOptions, req)
+    const hasAccess = await canManageTotp(pluginOptions, req)
     if (!hasAccess) {
       return Response.json({ message: i18n.t('error:unauthorized'), ok: false })
     }
@@ -43,7 +25,7 @@ export function adminRemoveHandler(pluginOptions: PayloadTOTPConfig) {
       /* ignore */
     }
 
-    if (typeof data !== 'object' || typeof data['userId'] !== 'string') {
+    if (!data || typeof data !== 'object' || typeof data['userId'] !== 'string') {
       return Response.json({ message: i18n.t('error:unspecific'), ok: false })
     }
 
@@ -62,7 +44,7 @@ export function adminResetHandler(pluginOptions: PayloadTOTPConfig) {
     const { payload } = req as unknown as { payload: BasePayload; user?: UserWithTotp }
     const i18n = req.i18n as unknown as I18nClient<CustomTranslationsObject, CustomTranslationsKeys>
 
-    const hasAccess = await ensureAdminAccess(pluginOptions, req)
+    const hasAccess = await canManageTotp(pluginOptions, req)
     if (!hasAccess) {
       return Response.json({ message: i18n.t('error:unauthorized'), ok: false })
     }
@@ -75,7 +57,7 @@ export function adminResetHandler(pluginOptions: PayloadTOTPConfig) {
       /* ignore */
     }
 
-    if (typeof data !== 'object' || typeof data['userId'] !== 'string') {
+    if (!data || typeof data !== 'object' || typeof data['userId'] !== 'string') {
       return Response.json({ message: i18n.t('error:unspecific'), ok: false })
     }
 

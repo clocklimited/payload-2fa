@@ -15,6 +15,6 @@ export type PayloadTOTPConfig = {
 }
 
 export type UserWithTotp = {
-	forceTotp: boolean
+	forceTotp?: boolean
 	hasTotp: boolean
 } & User

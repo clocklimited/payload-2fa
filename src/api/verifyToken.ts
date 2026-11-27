@@ -5,6 +5,7 @@ import type { CustomTranslationsKeys, CustomTranslationsObject } from '../i18n/t
 import type { PayloadTOTPConfig, UserWithTotp } from '../types.js'
 
 import { setCookie } from '../setCookie.js'
+import { countCodeAttempt } from '../utilities/codeAttempts.js'
 import { getTotpSecret } from '../utilities/getTotpSecret.js'
 import { createTOTP, isValidToken } from '../utilities/totpUtils.js'
 
@@ -19,7 +20,7 @@ export function verifyToken(pluginOptions: PayloadTOTPConfig) {
 			CustomTranslationsKeys
 		>
 
-		if (!user) {
+		if (!user || user.collection !== pluginOptions.collection) {
 			return Response.json({ message: i18n.t('error:unauthorized'), ok: false })
 		}
 
@@ -35,8 +36,14 @@ export function verifyToken(pluginOptions: PayloadTOTPConfig) {
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars, no-empty
 		} catch (err) {}
 
-		if (typeof data !== 'object' || typeof data['token'] !== 'string') {
+		if (!data || typeof data !== 'object' || typeof data['token'] !== 'string') {
 			return Response.json({ message: i18n.t('error:unspecific'), ok: false })
+		}
+
+		const collection = payload.collections[pluginOptions.collection]
+		const attempt = await countCodeAttempt({ collection: collection.config, payload, userId: user.id })
+		if (!attempt.allowed) {
+			return Response.json({ message: req.t('error:userLocked'), ok: false })
 		}
 
 		const totpSecret = await getTotpSecret({
@@ -45,13 +52,17 @@ export function verifyToken(pluginOptions: PayloadTOTPConfig) {
 			user,
 		})
 
-		const totp = createTOTP({ pluginOptions, secretBase32: totpSecret!, user })
+		if (!totpSecret) {
+			return Response.json({ message: i18n.t('error:unauthorized'), ok: false })
+		}
+
+		const totp = createTOTP({ pluginOptions, secretBase32: totpSecret, user })
 
 		if (!isValidToken(totp, data['token'])) {
 			return Response.json({ message: i18n.t('totpPlugin:setup:incorrectCode'), ok: false })
 		}
 
-		const collection = payload.collections[pluginOptions.collection]
+		await attempt.reset()
 
 		await setCookie({
 			authConfig: collection.config.auth,

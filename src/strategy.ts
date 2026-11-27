@@ -53,7 +53,7 @@ export const strategy: AuthStrategy = {
 		if (originalStrategyResult.user?.id === userId) {
 			// Ensure the user still has TOTP configured; otherwise, do not honor the TOTP cookie
 			const pluginOptions = resolvePluginOptions(payload)
-			if (!pluginOptions) {
+			if (!pluginOptions || originalStrategyResult.user.collection !== pluginOptions.collection) {
 				return { user: null }
 			}
 

@@ -1,9 +1,10 @@
 import type { I18nClient } from '@payloadcms/translations'
-import type { TextFieldServerProps, Where } from 'payload'
+import type { TextFieldServerProps } from 'payload'
 
 import type { CustomTranslationsKeys, CustomTranslationsObject } from '../../i18n/types.js'
 import type { PayloadTOTPConfig, UserWithTotp } from '../../types.js'
 
+import { canManageTotp } from '../../utilities/canManageTotp.js'
 import styles from './index.module.css'
 import AdminManageClient from './manage.client.js'
 import Remove from './Remove.js'
@@ -39,17 +40,7 @@ export const TOTPField = async (args: Args) => {
 	// Only show inline actions for self when not globally or per-user forced
 	const allowInlineSelf = !user?.forceTotp && !pluginOptions.forceSetup
 
-	let canAdminManage = false
-	if (!isSelf && pluginOptions.adminManageAccess) {
-		try {
-			const fn = pluginOptions.adminManageAccess as unknown as (input: unknown) => boolean | Promise<boolean | Where> | Where
-			const res = fn({ req: args.req })
-			const allowed = res instanceof Promise ? await res : res
-			canAdminManage = Boolean(allowed)
-		} catch {
-			canAdminManage = false
-		}
-	}
+	const canAdminManage = !isSelf && (await canManageTotp(pluginOptions, args.req))
 
 	if (!isSelf && !canAdminManage) {
 		return null

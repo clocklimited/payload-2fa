@@ -44,7 +44,7 @@ export const test = base.extend<
 			promptTotp,
 			setupTotp: async ({
 				adminRoute = '/admin',
-				back = '/admin',
+				back = adminRoute,
 				baseURL,
 				page,
 			}: {

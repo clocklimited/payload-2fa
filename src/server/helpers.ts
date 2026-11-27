@@ -3,6 +3,7 @@ import type { BasePayload } from 'payload'
 import type { PayloadTOTPConfig, UserWithTotp } from '../types.js'
 
 import { setCookie } from '../setCookie.js'
+import { countCodeAttempt, resetCodeAttempts } from '../utilities/codeAttempts.js'
 import { getTotpSecret } from '../utilities/getTotpSecret.js'
 import { createTOTP, isValidToken, resolvePluginOptions } from '../utilities/totpUtils.js'
 
@@ -41,8 +42,14 @@ export async function verifyTotp({
 			} as any // eslint-disable-line @typescript-eslint/no-explicit-any
 			theUser = (await payload.findByID(findArgs)) as unknown as UserWithTotp
 		}
-	if (!theUser) {
+	if (!theUser || (user && user.collection !== pluginOptions.collection)) {
 		return { message: 'Unauthorized, you must be logged in to make this request.', ok: false }
+	}
+
+	const collection = payload.collections[pluginOptions.collection]
+	const attempt = await countCodeAttempt({ collection: collection.config, payload, userId: theUser.id })
+	if (!attempt.allowed) {
+		return { message: 'Too many authenticator code attempts. Try again later.', ok: false }
 	}
 
 	const secretBase32 = await getTotpSecret({
@@ -59,7 +66,7 @@ export async function verifyTotp({
 		return { message: 'Incorrect TOTP code.', ok: false }
 	}
 
-	const collection = payload.collections[pluginOptions.collection]
+	await attempt.reset()
 	await setCookie({
 		authConfig: collection.config.auth,
 		cookiePrefix: payload.config.cookiePrefix,
@@ -94,7 +101,7 @@ export async function setupTotp({
 			} as any // eslint-disable-line @typescript-eslint/no-explicit-any
 			theUser = (await payload.findByID(findArgs)) as unknown as UserWithTotp
 		}
-	if (!theUser) {
+	if (!theUser || (user && user.collection !== pluginOptions.collection)) {
 		return { message: 'Unauthorized, you must be logged in to make this request.', ok: false }
 	}
 
@@ -122,6 +129,7 @@ export async function setupTotp({
 	} as any)
 
 	const collection = payload.collections[pluginOptions.collection]
+	await resetCodeAttempts(payload, theUser.id)
 	await setCookie({
 		authConfig: collection.config.auth,
 		cookiePrefix: payload.config.cookiePrefix,
@@ -157,7 +165,7 @@ export async function hasTotp({
 			} as any // eslint-disable-line @typescript-eslint/no-explicit-any
 			theUser = (await payload.findByID(findArgs)) as unknown as UserWithTotp
 		}
-	if (!theUser) {
+	if (!theUser || (user && user.collection !== pluginOptions.collection)) {
 		return false
 	}
 

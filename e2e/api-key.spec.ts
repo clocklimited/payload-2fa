@@ -28,10 +28,19 @@ test.describe('api key', () => {
         await checkbox.click();
 
         const input = page.locator('input[name="apiKey"]')
+        await expect(input).toHaveValue(/\S+/)
         apiKey = await input.inputValue()
 
 		const saveButton = page.getByRole('button', { name: 'Save' })
-		await saveButton.click()
+		const [saved] = await Promise.all([
+			page.waitForResponse(
+				(response) =>
+					response.url().startsWith(`${baseURL}/api/users/`) &&
+					response.request().method() === 'PATCH',
+			),
+			saveButton.click(),
+		])
+		expect(saved.ok()).toBe(true)
 	})
 
 	test.afterAll(async () => {

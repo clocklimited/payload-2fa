@@ -1,5 +1,5 @@
 import type { TFunction } from '@payloadcms/translations'
-import type { CheckboxField, Config, Field, TextField, UIField } from 'payload'
+import type { Access, CheckboxField, Config, Field, Payload, TextField, UIField } from 'payload'
 
 import type { CustomTranslationsKeys } from './i18n/types.js'
 import type { PayloadTOTPConfig } from './types.js'
@@ -13,6 +13,54 @@ import { setHasTotp } from './hooks/setHasTotp.js'
 import { i18n } from './i18n/index.js'
 import { strategy } from './strategy.js'
 import { totpAccess } from './totpAccess.js'
+import { totpAttemptsCollection } from './utilities/codeAttempts.js'
+
+const collectionOperations = ['create', 'delete', 'read', 'readVersions', 'unlock', 'update']
+const wrappedConfigs = new WeakSet<object>()
+
+function wrapPayloadAccess(payload: Payload, configured: Config) {
+	const { config } = payload
+	if (wrappedConfigs.has(config)) {
+		return
+	}
+	wrappedConfigs.add(config)
+
+	const operationsBySlug = new Map([
+		['payload-jobs', collectionOperations],
+		// The dashboard reads locks before the setup or verification redirect completes.
+		['payload-locked-documents', collectionOperations.filter((operation) => operation !== 'read')],
+		['payload-query-presets', collectionOperations],
+	])
+	if (config.folders) {
+		operationsBySlug.set(config.folders.slug, collectionOperations)
+	}
+
+	const configuredSlugs = new Set(configured.collections?.map(({ slug }) => slug))
+	for (const collection of config.collections) {
+		const operations = operationsBySlug.get(collection.slug)
+		if (!operations || configuredSlugs.has(collection.slug)) {
+			continue
+		}
+		const access = collection.access as Record<string, Access | undefined>
+		for (const operation of operations) {
+			if (!collection.custom?.totp?.disableAccessWrapper?.[operation]) {
+				access[operation] = totpAccess(access[operation])
+			}
+		}
+	}
+
+	const stats = config.globals.find(({ slug }) => String(slug) === 'payload-jobs-stats')
+	if (stats && !configured.globals?.some(({ slug }) => slug === stats.slug)) {
+		stats.access = {
+			...stats.access,
+			...Object.fromEntries(
+				(['read', 'readVersions', 'update'] as const)
+					.filter((operation) => !stats.custom?.totp?.disableAccessWrapper?.[operation])
+					.map((operation) => [operation, totpAccess(stats.access[operation])]),
+			),
+		}
+	}
+}
 
 const payloadTotp =
 	(pluginOptions: PayloadTOTPConfig) =>
@@ -34,22 +82,7 @@ const payloadTotp =
 					],
 					views: {
 						...(config.admin?.components?.views || {}),
-						// Backslash versions are standard and works in general.
-						// But it doesn't work well when you're using PayloadCMS
-						// without `/admin`, but `/`.
 						SetupTOTP: {
-							Component: {
-								path: '@clocklimited/payload-2fa/rsc#TOTPSetup',
-								serverProps: {
-									pluginOptions,
-								},
-							},
-							exact: true,
-							path: 'setup-totp',
-							sensitive: false,
-							strict: true,
-						},
-						SetupTOTPBackslash: {
 							Component: {
 								path: '@clocklimited/payload-2fa/rsc#TOTPSetup',
 								serverProps: {
@@ -62,18 +95,6 @@ const payloadTotp =
 							strict: true,
 						},
 						VerifyTOTP: {
-							Component: {
-								path: '@clocklimited/payload-2fa/rsc#TOTPVerify',
-								serverProps: {
-									pluginOptions,
-								},
-							},
-							exact: true,
-							path: 'verify-totp',
-							sensitive: false,
-							strict: true,
-						},
-						VerifyTOTPBackslash: {
 							Component: {
 								path: '@clocklimited/payload-2fa/rsc#TOTPVerify',
 								serverProps: {
@@ -142,7 +163,7 @@ const payloadTotp =
 										}
 
 										if (pluginOptions.adminManageAccess) {
-											return pluginOptions.adminManageAccess(params)
+											return pluginOptions.adminManageAccess(params as Parameters<Access>[0])
 										}
 
 										return false
@@ -207,7 +228,7 @@ const payloadTotp =
 									pluginOptions.disableAccessWrapper ||
 									collection.custom?.totp?.disableAccessWrapper?.read
 										? collection.access?.read
-										: totpAccess(collection.access?.read),
+										: totpAccess(collection.access?.read, { allowOwnRead: true }),
 								readVersions:
 									pluginOptions.disableAccessWrapper ||
 									collection.custom?.totp?.disableAccessWrapper?.readVersions
@@ -281,6 +302,7 @@ const payloadTotp =
 						}
 					}
 				}),
+				totpAttemptsCollection,
 			],
 			custom: {
 				...(config.custom || {}),
@@ -328,11 +350,6 @@ const payloadTotp =
 								global.custom?.totp?.disableAccessWrapper?.read
 									? global.access?.read
 									: totpAccess(global.access?.read),
-							readDrafts:
-								pluginOptions.disableAccessWrapper ||
-								global.custom?.totp?.disableAccessWrapper?.readDrafts
-									? global.access?.readDrafts
-									: totpAccess(global.access?.readDrafts),
 							readVersions:
 								pluginOptions.disableAccessWrapper ||
 								global.custom?.totp?.disableAccessWrapper?.readVersions
@@ -348,6 +365,12 @@ const payloadTotp =
 				}),
 			],
 			i18n: i18n(config.i18n),
+			onInit: async (payload) => {
+				if (!pluginOptions.disableAccessWrapper) {
+					wrapPayloadAccess(payload, config)
+				}
+				await config.onInit?.(payload)
+			},
 		}
 	}
 

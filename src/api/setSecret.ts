@@ -5,6 +5,7 @@ import type { CustomTranslationsKeys, CustomTranslationsObject } from '../i18n/t
 import type { PayloadTOTPConfig, UserWithTotp } from '../types.js'
 
 import { setCookie } from '../setCookie.js'
+import { resetCodeAttempts } from '../utilities/codeAttempts.js'
 import { createTOTP, isValidToken } from '../utilities/totpUtils.js'
 
 export function setSecret(pluginOptions: PayloadTOTPConfig) {
@@ -18,7 +19,7 @@ export function setSecret(pluginOptions: PayloadTOTPConfig) {
 			CustomTranslationsKeys
 		>
 
-		if (!user) {
+		if (!user || user.collection !== pluginOptions.collection) {
 			return Response.json({ message: i18n.t('error:unauthorized'), ok: false })
 		}
 
@@ -36,6 +37,7 @@ export function setSecret(pluginOptions: PayloadTOTPConfig) {
 
 		// TODO: Better validation
 		if (
+			!data ||
 			typeof data !== 'object' ||
 			typeof data['token'] !== 'string' ||
 			typeof data['secret'] !== 'string'
@@ -60,6 +62,7 @@ export function setSecret(pluginOptions: PayloadTOTPConfig) {
 		} as any) // TODO: Report this to Payload
 
 		const collection = payload.collections[pluginOptions.collection]
+		await resetCodeAttempts(payload, user.id)
 
 		await setCookie({
 			authConfig: collection.config.auth,

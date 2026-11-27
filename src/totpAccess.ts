@@ -1,8 +1,8 @@
-import type { Access, BasePayload } from 'payload'
+import type { Access, BasePayload, Where } from 'payload'
 
-import type { UserWithTotp } from './types.js'
+import type { PayloadTOTPConfig, UserWithTotp } from './types.js'
 
-export const totpAccess: (innerAccess?: Access) => Access = (innerAccess) => {
+export const totpAccess = (innerAccess?: Access, { allowOwnRead = false } = {}): Access => {
 	return async (args) => {
 		const {
 			req: {
@@ -17,27 +17,27 @@ export const totpAccess: (innerAccess?: Access) => Access = (innerAccess) => {
 			},
 		} = args as unknown as { req: { payload: BasePayload; user: UserWithTotp } }
 
-		const fn = innerAccess || (() => !!args.req.user)
-
-		if (!user) {
-			return fn(args)
+		const access = () => (innerAccess ? innerAccess(args) : Boolean(user))
+		if (!user || user._strategy === 'totp' || user._strategy === 'api-key') {
+			return access()
 		}
 
-		if (
-			((user.forceTotp || pluginOptions.forceSetup) && user._strategy === 'totp') ||
-			user._strategy === 'api-key'
-		) {
-			return fn(args)
-		} else {
-			if (user.hasTotp) {
-				if (user._strategy === 'totp') {
-					return fn(args)
-				} else {
-					return false
-				}
-			} else {
-				return fn(args)
-			}
+		if (user.hasTotp) {
+			return false
 		}
+
+		const { collection, forceSetup } = pluginOptions as PayloadTOTPConfig
+		if ((user.collection && user.collection !== collection) || (!forceSetup && !user.forceTotp)) {
+			return access()
+		}
+
+		// The setup view needs Payload's `me` operation to read the account being enrolled.
+		if (!allowOwnRead) {
+			return false
+		}
+
+		const result = await access()
+		const ownDocument: Where = { id: { equals: user.id } }
+		return result === true ? ownDocument : result && { and: [result, ownDocument] }
 	}
 }
